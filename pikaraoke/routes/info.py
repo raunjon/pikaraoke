@@ -53,6 +53,10 @@ def info():
     # youtube-dl
     youtubedl_version = k.youtubedl_version
 
+    # Get audio devices
+    input_devices = k.get_audio_input_devices()
+    output_devices = k.get_audio_output_devices()
+
     return render_template(
         "info.html",
         site_title=site_name,
@@ -89,4 +93,16 @@ def info():
         buffer_size=k.buffer_size,
         languages=LANGUAGES,
         preferred_language=preferred_language,  # 傳遞當前偏好語言
+        # Microphone settings
+        input_devices=input_devices,
+        output_devices=output_devices,
+        mic1_device=k.mic1_device if k.mic1_device else "",
+        mic2_device=k.mic2_device if k.mic2_device else "",
+        mic1_volume=k.mic1_volume,
+        mic2_volume=k.mic2_volume,
+        mic_output_device=k.mic_output_device if k.mic_output_device else "",
+        mic_monitoring_enabled=k.mic_monitoring_enabled,
+        mic_blocksize=k.mic_blocksize,
+        mic_samplerate=k.mic_samplerate,
+        mic_latency=k.mic_latency,
     )

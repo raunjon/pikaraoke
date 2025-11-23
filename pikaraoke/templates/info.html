@@ -30,6 +30,58 @@
 		changePreferences(pref, val);
 	})
 
+	// Auto-restart handler for advanced audio settings
+	function handleAdvancedSettingChange(endpoint, value, settingName) {
+		$.ajax({
+			url: endpoint,
+			method: "POST",
+			contentType: "application/json",
+			data: JSON.stringify(value),
+			success: function(data) {
+				if (data.success) {
+					let msg = `${settingName} updated to ${JSON.stringify(value)}`;
+					if (data.restarted) {
+						msg += " (monitoring auto-restarted)";
+					}
+					showNotification(msg, "is-success");
+				} else {
+					showNotification(`Failed to update ${settingName}`, "is-danger");
+				}
+			},
+			error: function() {
+				showNotification(`Error updating ${settingName}`, "is-danger");
+			}
+		});
+	}
+
+	// Advanced settings with auto-restart
+	$("#pref-mic-blocksize").change(function() {
+		let blocksize = parseInt($(this).val());
+		handleAdvancedSettingChange(
+			"/audio/settings/blocksize",
+			{ blocksize: blocksize },
+			"Block size"
+		);
+	});
+
+	$("#pref-mic-samplerate").change(function() {
+		let samplerate = parseInt($(this).val());
+		handleAdvancedSettingChange(
+			"/audio/settings/samplerate",
+			{ samplerate: samplerate },
+			"Sample rate"
+		);
+	});
+
+	$("#pref-mic-latency").change(function() {
+		let latency = parseFloat($(this).val());
+		handleAdvancedSettingChange(
+			"/audio/settings/latency",
+			{ latency: latency },
+			"Latency"
+		);
+	})
+
 	function changePreferences(pref, val) {
 		$.get("{{ url_for('preferences.change_preferences') }}", {
 			"pref": pref,
@@ -40,6 +92,135 @@
 			else showNotification(data[1], "is-danger")
 		});
 	}
+
+	// Microphone settings handlers
+	$("#mic-monitoring-toggle").click(function() {
+		$.ajax({
+			url: "/audio/monitoring/toggle",
+			method: "POST",
+			contentType: "application/json",
+			success: function(data) {
+				if (data.success) {
+					$("#mic-monitoring-status").text(data.enabled ? "{% trans %}Disable Monitoring{% endtrans %}" : "{% trans %}Enable Monitoring{% endtrans %}");
+					showNotification(data.enabled ? "{% trans %}Microphone monitoring enabled{% endtrans %}" : "{% trans %}Microphone monitoring disabled{% endtrans %}", "is-success");
+				} else {
+					showNotification("{% trans %}Failed to toggle monitoring{% endtrans %}", "is-danger");
+				}
+			},
+			error: function() {
+				showNotification("{% trans %}Error toggling monitoring{% endtrans %}", "is-danger");
+			}
+		});
+	});
+
+	$("#mic1-device").change(function() {
+		let deviceId = $(this).val();
+		$.ajax({
+			url: "/audio/mic/1/device",
+			method: "POST",
+			contentType: "application/json",
+			data: JSON.stringify({ device_id: deviceId }),
+			success: function(data) {
+				if (data.success) {
+					showNotification("{% trans %}Microphone 1 device updated{% endtrans %}", "is-success");
+				} else {
+					showNotification("{% trans %}Failed to update microphone 1 device{% endtrans %}", "is-danger");
+				}
+			},
+			error: function() {
+				showNotification("{% trans %}Error updating microphone 1 device{% endtrans %}", "is-danger");
+			}
+		});
+	});
+
+	$("#mic2-device").change(function() {
+		let deviceId = $(this).val();
+		$.ajax({
+			url: "/audio/mic/2/device",
+			method: "POST",
+			contentType: "application/json",
+			data: JSON.stringify({ device_id: deviceId }),
+			success: function(data) {
+				if (data.success) {
+					showNotification("{% trans %}Microphone 2 device updated{% endtrans %}", "is-success");
+				} else {
+					showNotification("{% trans %}Failed to update microphone 2 device{% endtrans %}", "is-danger");
+				}
+			},
+			error: function() {
+				showNotification("{% trans %}Error updating microphone 2 device{% endtrans %}", "is-danger");
+			}
+		});
+	});
+
+	$("#mic-output-device").change(function() {
+		let deviceId = $(this).val();
+		$.ajax({
+			url: "/audio/output",
+			method: "POST",
+			contentType: "application/json",
+			data: JSON.stringify({ device_id: deviceId }),
+			success: function(data) {
+				if (data.success) {
+					showNotification("{% trans %}Output device updated{% endtrans %}", "is-success");
+				} else {
+					showNotification("{% trans %}Failed to update output device{% endtrans %}", "is-danger");
+				}
+			},
+			error: function() {
+				showNotification("{% trans %}Error updating output device{% endtrans %}", "is-danger");
+			}
+		});
+	});
+
+	// Microphone volume sliders
+	$("#mic1-volume").on("input", function() {
+		$("#mic1-volume-value").text($(this).val());
+	});
+
+	$("#mic1-volume").on("change", function() {
+		let volume = $(this).val();
+		$.ajax({
+			url: "/audio/mic/1/volume",
+			method: "POST",
+			contentType: "application/json",
+			data: JSON.stringify({ volume: parseFloat(volume) }),
+			success: function(data) {
+				if (data.success) {
+					showNotification("{% trans %}Microphone 1 volume updated{% endtrans %}", "is-success");
+				} else {
+					showNotification("{% trans %}Failed to update microphone 1 volume{% endtrans %}", "is-danger");
+				}
+			},
+			error: function() {
+				showNotification("{% trans %}Error updating microphone 1 volume{% endtrans %}", "is-danger");
+			}
+		});
+	});
+
+	$("#mic2-volume").on("input", function() {
+		$("#mic2-volume-value").text($(this).val());
+	});
+
+	$("#mic2-volume").on("change", function() {
+		let volume = $(this).val();
+		$.ajax({
+			url: "/audio/mic/2/volume",
+			method: "POST",
+			contentType: "application/json",
+			data: JSON.stringify({ volume: parseFloat(volume) }),
+			success: function(data) {
+				if (data.success) {
+					showNotification("{% trans %}Microphone 2 volume updated{% endtrans %}", "is-success");
+				} else {
+					showNotification("{% trans %}Failed to update microphone 2 volume{% endtrans %}", "is-danger");
+				}
+			},
+			error: function() {
+				showNotification("{% trans %}Error updating microphone 2 volume{% endtrans %}", "is-danger");
+			}
+		});
+	});
 
     $("#quit-link").click(function (e) {
       e.preventDefault();
@@ -232,6 +413,83 @@
   <label class="label">{# MSG: Label for language selection dropdown #} {% trans %}Preferred language (requires restart){% endtrans %}
   </label>
 </div>
+
+<h4 style="margin-top: 20px">{# MSG: Title text for the microphone settings section #}{% trans %}Microphone Settings{% endtrans %}</h4>
+
+<p class="help" style="margin-bottom: 15px">{# MSG: Help text for microphone settings #}{% trans %}Configure up to 2 microphone inputs with individual volume controls. Enable monitoring to hear microphones through speakers.{% endtrans %}</p>
+
+<div class="user-preference-container">
+  <button id="mic-monitoring-toggle" class="button is-primary" style="margin-bottom: 15px;">
+    <span id="mic-monitoring-status">{% if mic_monitoring_enabled %}{% trans %}Disable Monitoring{% endtrans %}{% else %}{% trans %}Enable Monitoring{% endtrans %}{% endif %}</span>
+  </button>
+  <label class="label">{# MSG: Label for microphone monitoring toggle #}{% trans %}Toggle microphone monitoring on/off{% endtrans %}</label>
+</div>
+
+<div class="user-preference-container">
+  <select id="mic1-device" class="mic-device-select">
+    <option value="">{% trans %}None{% endtrans %}</option>
+    {% for device in input_devices %}
+    <option value="{{ device.id }}" {% if mic1_device == device.id|string %}selected{% endif %}>
+      {{ device.name }} ({{ device.hostapi }})
+    </option>
+    {% endfor %}
+  </select>
+  <label class="label">{# MSG: Label for microphone 1 device selection #}{% trans %}Microphone 1 Device{% endtrans %}</label>
+</div>
+
+<div class="user-preference-container">
+  <input id="mic1-volume" type="range" min="0" max="10" step="0.1" value="{{ mic1_volume }}" class="slider" style="width: 100%;">
+  <label class="label">{# MSG: Label for microphone 1 volume #}{% trans %}Microphone 1 Volume:{% endtrans %} <span id="mic1-volume-value">{{ mic1_volume }}</span></label>
+</div>
+
+<div class="user-preference-container">
+  <select id="mic2-device" class="mic-device-select">
+    <option value="">{% trans %}None{% endtrans %}</option>
+    {% for device in input_devices %}
+    <option value="{{ device.id }}" {% if mic2_device == device.id|string %}selected{% endif %}>
+      {{ device.name }} ({{ device.hostapi }})
+    </option>
+    {% endfor %}
+  </select>
+  <label class="label">{# MSG: Label for microphone 2 device selection #}{% trans %}Microphone 2 Device{% endtrans %}</label>
+</div>
+
+<div class="user-preference-container">
+  <input id="mic2-volume" type="range" min="0" max="10" step="0.1" value="{{ mic2_volume }}" class="slider" style="width: 100%;">
+  <label class="label">{# MSG: Label for microphone 2 volume #}{% trans %}Microphone 2 Volume:{% endtrans %} <span id="mic2-volume-value">{{ mic2_volume }}</span></label>
+</div>
+
+<div class="user-preference-container">
+  <select id="mic-output-device">
+    <option value="">{% trans %}System Default{% endtrans %}</option>
+    {% for device in output_devices %}
+    <option value="{{ device.id }}" {% if mic_output_device == device.id|string %}selected{% endif %}>
+      {{ device.name }} ({{ device.hostapi }})
+    </option>
+    {% endfor %}
+  </select>
+  <label class="label">{# MSG: Label for output device selection #}{% trans %}Output Device for Microphones{% endtrans %}</label>
+</div>
+
+<h5 style="margin-top: 20px">{# MSG: Title text for advanced microphone settings #}{% trans %}Advanced Audio Settings{% endtrans %}</h5>
+<p class="help" style="margin-bottom: 10px">{# MSG: Help text for advanced audio settings #}{% trans %}Adjust these settings if you experience audio quality issues. Larger block size = better quality but more latency.{% endtrans %}</p>
+
+<div class="user-preference-container">
+  <input id="pref-mic-blocksize" class="user-preference-input" type="number" min="128" max="4096" step="128" data-pref="mic_blocksize" data-start-value="{{ mic_blocksize }}" value="{{ mic_blocksize }}" />
+  <label class="label">{# MSG: Label for microphone block size #}{% trans %}Audio Block Size (frames, 128-4096, higher = better quality){% endtrans %}</label>
+</div>
+
+<div class="user-preference-container">
+  <input id="pref-mic-samplerate" class="user-preference-input" type="number" min="8000" max="96000" step="1000" data-pref="mic_samplerate" data-start-value="{{ mic_samplerate }}" value="{{ mic_samplerate }}" />
+  <label class="label">{# MSG: Label for microphone sample rate #}{% trans %}Sample Rate (Hz, 8000-96000, typically 48000){% endtrans %}</label>
+</div>
+
+<div class="user-preference-container">
+  <input id="pref-mic-latency" class="user-preference-input" type="number" min="0.01" max="0.5" step="0.01" data-pref="mic_latency" data-start-value="{{ mic_latency }}" value="{{ mic_latency }}" />
+  <label class="label">{# MSG: Label for microphone latency #}{% trans %}Target Latency (seconds, 0.01-0.5){% endtrans %}</label>
+</div>
+
+<p class="help has-text-info">{# MSG: Info about automatic restart #}{% trans %}*Changes to advanced settings will automatically restart monitoring if it's enabled.{% endtrans %}</p>
 
 <h4 style="margin-top: 20px">{# MSG: Title text for the server settings section of preferences #}{% trans %}Server settings{% endtrans %}</h4>
 

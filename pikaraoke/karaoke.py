@@ -36,6 +36,7 @@ from pikaraoke.lib.youtube_dl import (
     get_youtubedl_version,
     upgrade_youtubedl,
 )
+from pikaraoke.lib.audio_devices import get_audio_manager
 
 
 # Support function for reading  lines from ffmpeg stderr without blocking
@@ -167,6 +168,33 @@ class Karaoke:
         self.avsync = self.get_user_preference("avsync") or avsync
         self.url_override = url
         self.url = self.get_url()
+
+        # Microphone settings
+        self.audio_manager = get_audio_manager()
+        self.mic1_device = self.get_user_preference("mic1_device", default_value=None)
+        self.mic2_device = self.get_user_preference("mic2_device", default_value=None)
+        self.mic1_volume = self.get_user_preference("mic1_volume", default_value=1.0)
+        self.mic2_volume = self.get_user_preference("mic2_volume", default_value=1.0)
+        self.mic_output_device = self.get_user_preference("mic_output_device", default_value=None)
+        self.mic_monitoring_enabled = self.get_user_preference("mic_monitoring_enabled", default_value=False)
+        # Audio quality settings
+        self.mic_samplerate = self.get_user_preference("mic_samplerate", default_value=48000)
+        self.mic_blocksize = self.get_user_preference("mic_blocksize", default_value=1024)
+        self.mic_latency = self.get_user_preference("mic_latency", default_value=0.05)
+
+        # Debug logging for microphone settings
+        logging.info("=" * 60)
+        logging.info("MICROPHONE CONFIGURATION LOADED:")
+        logging.info(f"  mic1_device: {self.mic1_device} (type: {type(self.mic1_device).__name__})")
+        logging.info(f"  mic2_device: {self.mic2_device} (type: {type(self.mic2_device).__name__})")
+        logging.info(f"  mic1_volume: {self.mic1_volume}")
+        logging.info(f"  mic2_volume: {self.mic2_volume}")
+        logging.info(f"  mic_output_device: {self.mic_output_device} (type: {type(self.mic_output_device).__name__})")
+        logging.info(f"  mic_samplerate: {self.mic_samplerate} (type: {type(self.mic_samplerate).__name__})")
+        logging.info(f"  mic_blocksize: {self.mic_blocksize} (type: {type(self.mic_blocksize).__name__})")
+        logging.info(f"  mic_latency: {self.mic_latency} (type: {type(self.mic_latency).__name__})")
+        logging.info(f"  mic_monitoring_enabled: {self.mic_monitoring_enabled}")
+        logging.info("=" * 60)
 
         # Log the settings to debug level
         self.log_settings_to_debug()
@@ -780,6 +808,226 @@ class Karaoke:
         self.volume_change(new_vol)
         logging.debug(f"Decreasing volume by 10%: {self.volume}")
 
+    # Microphone management methods
+    def get_audio_input_devices(self):
+        """Get list of available audio input devices."""
+        return self.audio_manager.get_input_devices()
+
+    def get_audio_output_devices(self):
+        """Get list of available audio output devices."""
+        return self.audio_manager.get_output_devices()
+
+    def set_mic_device(self, mic_number, device_id):
+        """
+        Set microphone device.
+
+        Args:
+            mic_number: 1 or 2
+            device_id: Device ID or None to disable
+        """
+        if mic_number == 1:
+            self.mic1_device = device_id
+            self.change_preferences("mic1_device", device_id if device_id is not None else "")
+        elif mic_number == 2:
+            self.mic2_device = device_id
+            self.change_preferences("mic2_device", device_id if device_id is not None else "")
+
+        # Restart monitoring if enabled
+        if self.mic_monitoring_enabled:
+            self.restart_mic_monitoring()
+
+        logging.debug(f"Set mic {mic_number} device to {device_id}")
+
+    def set_mic_volume(self, mic_number, volume):
+        """
+        Set microphone volume.
+
+        Args:
+            mic_number: 1 or 2
+            volume: Volume level (0.0-10.0)
+        """
+        volume = max(0.0, min(10.0, float(volume)))
+
+        if mic_number == 1:
+            self.mic1_volume = volume
+            self.change_preferences("mic1_volume", volume)
+            self.audio_manager.update_mic_gain(0, volume)
+        elif mic_number == 2:
+            self.mic2_volume = volume
+            self.change_preferences("mic2_volume", volume)
+            self.audio_manager.update_mic_gain(1, volume)
+
+        logging.debug(f"Set mic {mic_number} volume to {volume}")
+
+    def set_mic_output_device(self, device_id):
+        """Set microphone output device."""
+        self.mic_output_device = device_id
+        self.change_preferences("mic_output_device", device_id if device_id is not None else "")
+
+        # Restart monitoring if enabled
+        if self.mic_monitoring_enabled:
+            self.restart_mic_monitoring()
+
+        logging.debug(f"Set mic output device to {device_id}")
+
+    def set_mic_blocksize(self, blocksize):
+        """
+        Set microphone block size and restart monitoring.
+
+        Args:
+            blocksize: Block size in frames (128-4096)
+        """
+        blocksize = max(128, min(4096, int(blocksize)))
+        self.mic_blocksize = blocksize
+        self.change_preferences("mic_blocksize", blocksize)
+
+        # Restart monitoring if enabled
+        if self.mic_monitoring_enabled:
+            logging.info(f"Block size changed to {blocksize}, restarting monitoring...")
+            self.restart_mic_monitoring()
+
+        logging.debug(f"Set mic blocksize to {blocksize}")
+
+    def set_mic_samplerate(self, samplerate):
+        """
+        Set microphone sample rate and restart monitoring.
+
+        Args:
+            samplerate: Sample rate in Hz (8000-96000)
+        """
+        samplerate = max(8000, min(96000, int(samplerate)))
+        self.mic_samplerate = samplerate
+        self.change_preferences("mic_samplerate", samplerate)
+
+        # Restart monitoring if enabled
+        if self.mic_monitoring_enabled:
+            logging.info(f"Sample rate changed to {samplerate}, restarting monitoring...")
+            self.restart_mic_monitoring()
+
+        logging.debug(f"Set mic samplerate to {samplerate}")
+
+    def set_mic_latency(self, latency):
+        """
+        Set microphone latency and restart monitoring.
+
+        Args:
+            latency: Target latency in seconds (0.01-0.5)
+        """
+        latency = max(0.01, min(0.5, float(latency)))
+        self.mic_latency = latency
+        self.change_preferences("mic_latency", latency)
+
+        # Restart monitoring if enabled
+        if self.mic_monitoring_enabled:
+            logging.info(f"Latency changed to {latency}s, restarting monitoring...")
+            self.restart_mic_monitoring()
+
+        logging.debug(f"Set mic latency to {latency}")
+
+    def toggle_mic_monitoring(self):
+        """Toggle microphone monitoring on/off."""
+        self.mic_monitoring_enabled = not self.mic_monitoring_enabled
+        self.change_preferences("mic_monitoring_enabled", self.mic_monitoring_enabled)
+
+        if self.mic_monitoring_enabled:
+            self.start_mic_monitoring()
+        else:
+            self.stop_mic_monitoring()
+
+        return self.mic_monitoring_enabled
+
+    def start_mic_monitoring(self):
+        """Start microphone monitoring."""
+        # Collect enabled microphone devices
+        input_devices = []
+        gains = []
+
+        if self.mic1_device is not None and self.mic1_device != "":
+            try:
+                input_devices.append(int(self.mic1_device))
+                gains.append(float(self.mic1_volume))
+            except (ValueError, TypeError):
+                logging.warning(f"Invalid mic1 device: {self.mic1_device}")
+
+        if self.mic2_device is not None and self.mic2_device != "":
+            try:
+                input_devices.append(int(self.mic2_device))
+                gains.append(float(self.mic2_volume))
+            except (ValueError, TypeError):
+                logging.warning(f"Invalid mic2 device: {self.mic2_device}")
+
+        # Need at least one input device
+        if not input_devices:
+            logging.warning("No microphone devices configured for monitoring")
+            return False
+
+        # Get output device
+        output_device = None
+        if self.mic_output_device is not None and self.mic_output_device != "":
+            try:
+                output_device = int(self.mic_output_device)
+            except (ValueError, TypeError):
+                logging.warning(f"Invalid output device: {self.mic_output_device}")
+
+        if output_device is None:
+            output_device = self.audio_manager.get_default_output_device()
+
+        if output_device is None:
+            logging.warning("No output device available for monitoring")
+            return False
+
+        # Log audio parameters
+        logging.info(f"Starting microphone monitoring with:")
+        logging.info(f"  Input devices: {input_devices}")
+        logging.info(f"  Output device: {output_device}")
+        logging.info(f"  Gains: {gains}")
+        logging.info(f"  Sample rate: {self.mic_samplerate} Hz")
+        logging.info(f"  Block size: {self.mic_blocksize} frames")
+        logging.info(f"  Latency: {self.mic_latency} seconds")
+
+        # Start monitoring with configured audio parameters
+        success = self.audio_manager.start_monitoring(
+            input_device_ids=input_devices,
+            output_device_id=output_device,
+            mic_gains=gains,
+            samplerate=int(self.mic_samplerate),
+            blocksize=int(self.mic_blocksize),
+            latency=float(self.mic_latency)
+        )
+
+        if success:
+            logging.info(f"✓ Successfully started microphone monitoring with {len(input_devices)} input(s)")
+        else:
+            logging.error("✗ Failed to start microphone monitoring")
+
+        return success
+
+    def stop_mic_monitoring(self):
+        """Stop microphone monitoring."""
+        self.audio_manager.stop_monitoring()
+        logging.info("Stopped microphone monitoring")
+
+    def restart_mic_monitoring(self):
+        """Restart microphone monitoring with current settings."""
+        if self.mic_monitoring_enabled:
+            self.stop_mic_monitoring()
+            self.start_mic_monitoring()
+
+    def get_mic_monitoring_status(self):
+        """Get current microphone monitoring status."""
+        return {
+            "enabled": self.mic_monitoring_enabled,
+            "mic1_device": self.mic1_device,
+            "mic2_device": self.mic2_device,
+            "mic1_volume": self.mic1_volume,
+            "mic2_volume": self.mic2_volume,
+            "output_device": self.mic_output_device,
+            "samplerate": self.mic_samplerate,
+            "blocksize": self.mic_blocksize,
+            "latency": self.mic_latency,
+            "status": self.audio_manager.get_monitoring_status()
+        }
+
     def restart(self):
         if self.is_file_playing():
             logging.info("Restarting: " + self.now_playing)
@@ -791,6 +1039,9 @@ class Karaoke:
 
     def stop(self):
         self.running = False
+        # Stop microphone monitoring if running
+        if self.mic_monitoring_enabled:
+            self.stop_mic_monitoring()
 
     def handle_run_loop(self):
         time.sleep(self.loop_interval / 1000)

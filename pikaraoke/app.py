@@ -20,6 +20,7 @@ from pikaraoke.lib.file_resolver import delete_tmp_dir
 from pikaraoke.lib.get_platform import get_platform
 from pikaraoke.lib.selenium import launch_splash_screen
 from pikaraoke.routes.admin import admin_bp
+from pikaraoke.routes.audio_settings import audio_settings_bp
 from pikaraoke.routes.background_music import background_music_bp
 from pikaraoke.routes.controller import controller_bp
 from pikaraoke.routes.files import files_bp
@@ -61,6 +62,7 @@ app.register_blueprint(home_bp)
 app.register_blueprint(stream_bp)
 app.register_blueprint(preferences_bp)
 app.register_blueprint(admin_bp)
+app.register_blueprint(audio_settings_bp)
 app.register_blueprint(background_music_bp)
 app.register_blueprint(queue_bp)
 app.register_blueprint(images_bp)
@@ -198,6 +200,11 @@ def main():
     # Expose some functions to jinja templates
     app.jinja_env.globals.update(filename_from_path=k.filename_from_path)
     app.jinja_env.globals.update(url_escape=quote)
+
+    # Start microphone monitoring if it was previously enabled
+    if k.mic_monitoring_enabled:
+        logging.info("Auto-starting microphone monitoring from saved preferences")
+        k.start_mic_monitoring()
 
     k.upgrade_youtubedl()
 
