@@ -13,6 +13,10 @@ home_bp = Blueprint("home", __name__)
 def home():
     k = get_karaoke_instance()
     site_name = get_site_name()
+
+    # Get microphone settings
+    mic_status = k.get_mic_monitoring_status()
+
     return render_template(
         "home.html",
         site_title=site_name,
@@ -20,4 +24,8 @@ def home():
         transpose_value=k.now_playing_transpose,
         admin=is_admin(),
         is_transpose_enabled=k.is_transpose_enabled,
+        # Microphone data
+        mic_monitoring_enabled=mic_status.get('enabled', False),
+        mic1_volume=mic_status.get('mic1_volume', 1.0),
+        mic2_volume=mic_status.get('mic2_volume', 1.0),
     )
