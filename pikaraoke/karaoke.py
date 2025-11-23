@@ -65,6 +65,11 @@ class Karaoke:
     now_playing_hash = None
     queue_hash = None
 
+    # Download progress tracking
+    download_progress_title = None
+    download_progress_percent = 0
+    download_progress_hash = None
+
     is_playing = False
     process = None
     qr_code_path = None
@@ -388,6 +393,11 @@ class Karaoke:
 
     def download_video(self, video_url, enqueue=False, user="Pikaraoke", title=None):
         displayed_title = title if title else video_url
+
+        # Emit initial progress IMMEDIATELY
+        logging.info(f"🎬 Starting download: {displayed_title}")
+        self.emit_download_progress(displayed_title, 0)
+
         # MSG: Message shown after the download is started
         self.log_and_send(_("Downloading video: %s" % displayed_title))
         cmd = build_ytdl_download_command(
@@ -398,10 +408,45 @@ class Karaoke:
             self.youtubedl_proxy,
         )
         logging.debug("Youtube-dl command: " + " ".join(cmd))
-        rc = subprocess.call(cmd)
+
+        # Use Popen to capture output and track progress
+        import re
+        process = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+            bufsize=1
+        )
+
+        # Track download progress
+        for line in process.stdout:
+            # Log all output for debugging
+            logging.debug(f"yt-dlp: {line.strip()}")
+
+            # yt-dlp outputs progress like: [download]  45.2% of 10.5MiB at 1.2MiB/s ETA 00:05
+            if '[download]' in line and '%' in line:
+                try:
+                    # Extract percentage
+                    match = re.search(r'(\d+\.?\d*)%', line)
+                    if match:
+                        percent = float(match.group(1))
+                        # Emit progress via socket.io
+                        logging.info(f"📊 Download progress: {percent}% - {displayed_title}")
+                        self.emit_download_progress(displayed_title, percent)
+                except (ValueError, AttributeError) as e:
+                    logging.debug(f"Failed to parse progress: {e}")
+
+        rc = process.wait()
+
         if rc != 0:
             logging.error("Error code while downloading, retrying once...")
+            self.emit_download_progress(displayed_title, 0)  # Reset progress
             rc = subprocess.call(cmd)  # retry once. Seems like this can be flaky
+
+        # Clear progress bar
+        self.emit_download_progress(None, 100)
+
         if rc == 0:
             if enqueue:
                 # MSG: Message shown after the download is completed and queued
@@ -422,6 +467,16 @@ class Karaoke:
             # MSG: Message shown after the download process is completed but the song is not found
             self.log_and_send(_("Error downloading song: ") + displayed_title, "danger")
         return rc
+
+    def emit_download_progress(self, title, percent):
+        """Store download progress to be emitted by polling thread."""
+        self.download_progress_title = title
+        self.download_progress_percent = percent
+        # Update hash to trigger emission in poll thread
+        import hashlib
+        hash_str = f"{title}:{percent}"
+        self.download_progress_hash = hashlib.md5(hash_str.encode()).hexdigest()
+        logging.info(f"📊 Updated download progress: {title} - {percent}%")
 
     def get_available_songs(self):
         logging.info("Fetching available songs in: " + self.download_path)

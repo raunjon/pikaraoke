@@ -1,0 +1,120 @@
+{% extends 'base.html' %}
+
+{% block scripts %}
+<script>
+  var socket = io();
+
+  $(function () {
+    console.log('Downloads page initialized, socket:', socket);
+    console.log('Socket connected:', socket.connected);
+
+    // Download progress handler
+    socket.on('download_progress', function(data) {
+      console.log('✅ Download progress received on downloads page:', data);
+      updateDownloadList(data);
+    });
+
+    // Function to update download list
+    function updateDownloadList(data) {
+      console.log('📥 updateDownloadList called with:', data);
+      const container = $('#downloads-list');
+
+      if (data.title && data.percent < 100) {
+        console.log('Creating/updating download item for:', data.title);
+        // Find or create download item
+        let downloadId = 'download-' + btoa(data.title).replace(/=/g, '');
+        let item = $('#' + downloadId);
+
+        if (item.length === 0) {
+          // Create new download item
+          let html = `
+            <div id="${downloadId}" class="box" style="margin-bottom: 10px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                <span class="download-title has-text-warning" style="font-weight: bold; flex: 1;">${data.title}</span>
+                <span class="download-percent has-text-success" style="font-weight: bold; margin-left: 10px;">${Math.round(data.percent)}%</span>
+              </div>
+              <progress class="progress is-success download-progress" value="${data.percent}" max="100" style="height: 12px; margin: 0;">${Math.round(data.percent)}%</progress>
+            </div>
+          `;
+          container.prepend(html);
+        } else {
+          // Update existing download item
+          item.find('.download-percent').text(Math.round(data.percent) + '%');
+          item.find('.download-progress').val(data.percent);
+        }
+      } else if (data.title && data.percent >= 100) {
+        // Download complete
+        let downloadId = 'download-' + btoa(data.title).replace(/=/g, '');
+        let item = $('#' + downloadId);
+
+        if (item.length > 0) {
+          item.find('.download-percent').text('100%');
+          item.find('.download-progress').val(100);
+
+          // Change to completed styling
+          item.addClass('has-background-success-dark');
+          setTimeout(function() {
+            item.fadeOut(500, function() {
+              $(this).remove();
+
+              // Show "No active downloads" if list is empty
+              if ($('#downloads-list .box').length === 0) {
+                $('#no-downloads').fadeIn();
+              }
+            });
+          }, 2000);
+        }
+      }
+
+      // Hide "No active downloads" message if there are downloads
+      if ($('#downloads-list .box').length > 0) {
+        $('#no-downloads').hide();
+      }
+    }
+
+    // Check for visibility changes to refresh socket connection
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible") {
+        if (!socket.connected) {
+          console.log('Reconnecting socket...');
+          socket = io();
+          socket.on('download_progress', function(data) {
+            updateDownloadList(data);
+          });
+        }
+      }
+    });
+  });
+</script>
+{% endblock %}
+
+{% block header %}
+<h1>
+  {% block title %}
+  {# MSG: Header showing downloads page. #}
+  {% trans %}Downloads{% endtrans %}
+  <i class="icon icon-download" style="margin-left: 5px;"></i>
+  {% endblock %}
+</h1>
+{% endblock %}
+
+{% block content %}
+<div id="no-downloads" class="notification is-info">
+  <p>{# MSG: Message shown when no downloads are active. #}{% trans %}No active downloads. Downloads will appear here when you add songs from YouTube.{% endtrans %}</p>
+</div>
+
+<div id="downloads-list">
+  <!-- Download items will be dynamically added here -->
+</div>
+
+<style>
+  #downloads-list .box {
+    transition: all 0.3s ease;
+  }
+
+  #downloads-list .box.has-background-success-dark {
+    border-left: 4px solid #48c774;
+  }
+</style>
+
+{% endblock %}

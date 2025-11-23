@@ -68,12 +68,15 @@ def download():
     else:
         queue = False
 
+    displayed_title = title if title else song
+
+    # Emit initial progress BEFORE starting the download thread
+    k.emit_download_progress(displayed_title, 0)
+
     # download in the background since this can take a few minutes
     t = threading.Thread(target=k.download_video, args=[song, queue, user, title])
     t.daemon = True
     t.start()
-
-    displayed_title = title if title else song
     flash_message = (
         # MSG: Message shown after starting a download. Song title is displayed in the message.
         _("Download started: %s. This may take a couple of minutes to complete.")

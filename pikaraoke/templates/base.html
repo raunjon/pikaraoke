@@ -105,6 +105,9 @@
       if (currentPath == "/browse") {
         $("#browse").addClass("is-active")
       }
+      if (currentPath == "/downloads") {
+        $("#downloads").addClass("is-active")
+      }
       if (currentPath == "/info") {
         $("#info").addClass("is-active")
       }
@@ -135,6 +138,10 @@
         }
         location.reload();
       });
+
+      // Initialize socket connection for all pages
+      var socket;
+      connectSocket();
 
     });
   </script>
@@ -210,6 +217,11 @@
           <i class="icon icon-folder-open-empty" title="Browse"></i>
           {# MSG: Navigation link for the page where the user can add existing songs to the queue. #}
           <span>{% trans %}Browse{% endtrans %}</span>
+        </a>
+        <a id="downloads" class="navbar-item" href="{{ url_for('downloads.downloads') }}">
+          <i class="icon icon-down-circled" title="Downloads"></i>
+          {# MSG: Navigation link for the downloads page. #}
+          <span>{% trans %}Downloads{% endtrans %}</span>
         </a>
         <a id="info" class="navbar-item" href="{{ url_for('info.info') }}">
           <i class="icon icon-info-circled-1" title="Info"></i>

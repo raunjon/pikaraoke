@@ -52,6 +52,19 @@ def get_site_name() -> str:
     return current_app.config["SITE_NAME"]
 
 
+def get_socketio():
+    """Get the SocketIO instance from the app module
+    Returns:
+        SocketIO: The SocketIO instance or None if not available
+    """
+    try:
+        from pikaraoke import app
+        return app.socketio
+    except (ImportError, AttributeError):
+        logging.debug("Could not get socketio instance")
+        return None
+
+
 def broadcast_event(event, data=None):
     logging.debug("Broadcasting event: " + event)
     emit(event, data, namespace="/", broadcast=True)

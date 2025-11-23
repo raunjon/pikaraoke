@@ -23,6 +23,7 @@ from pikaraoke.routes.admin import admin_bp
 from pikaraoke.routes.audio_settings import audio_settings_bp
 from pikaraoke.routes.background_music import background_music_bp
 from pikaraoke.routes.controller import controller_bp
+from pikaraoke.routes.downloads import downloads_bp
 from pikaraoke.routes.files import files_bp
 from pikaraoke.routes.home import home_bp
 from pikaraoke.routes.images import images_bp
@@ -68,6 +69,7 @@ app.register_blueprint(queue_bp)
 app.register_blueprint(images_bp)
 app.register_blueprint(files_bp)
 app.register_blueprint(search_bp)
+app.register_blueprint(downloads_bp)
 app.register_blueprint(info_bp)
 app.register_blueprint(splash_bp)
 app.register_blueprint(controller_bp)
@@ -121,6 +123,7 @@ def poll_karaoke_state(k: karaoke.Karaoke):
     curr_now_playing_hash = None
     curr_queue_hash = None
     curr_notification = None
+    curr_download_progress_hash = None
     poll_interval = 0.5
     while True:
         time.sleep(poll_interval)
@@ -139,6 +142,14 @@ def poll_karaoke_state(k: karaoke.Karaoke):
             curr_notification = notification
             if notification:
                 socketio.emit("notification", notification, namespace="/")
+        # Emit download progress updates
+        dp_hash = k.download_progress_hash
+        if dp_hash != curr_download_progress_hash:
+            curr_download_progress_hash = dp_hash
+            data = {"title": k.download_progress_title, "percent": k.download_progress_percent}
+            logging.info(f"✅ Emitting download progress: {data}")
+            k.emit_download_progress(data["title"], 0)
+            socketio.emit("download_progress", data, namespace="/")
 
 
 def main():
