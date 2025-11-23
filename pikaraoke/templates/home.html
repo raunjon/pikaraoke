@@ -180,6 +180,230 @@
         }
       }
     });
+
+    // ======== Live Monitor Functions ========
+
+    function loadLiveMonitorDevices() {
+      $.get('/live_monitor/devices', function(devices) {
+        if (devices.error) {
+          console.error('Failed to load devices:', devices.error);
+          return;
+        }
+
+        // Populate input devices dropdown
+        var inputSelect = $('#lm-input-devices');
+        inputSelect.empty();
+        devices.input.forEach(function(device) {
+          inputSelect.append(
+            $('<option></option>')
+              .val(device.index)
+              .text(device.name + ' [' + device.index + ']')
+          );
+        });
+
+        // Populate output devices dropdown
+        var outputSelect = $('#lm-output-device');
+        outputSelect.empty();
+        devices.output.forEach(function(device) {
+          outputSelect.append(
+            $('<option></option>')
+              .val(device.index)
+              .text(device.name + ' [' + device.index + ']')
+          );
+        });
+      });
+    }
+
+    function createEffectSlider(label, min, max, step, value, unit, onInput) {
+      var container = $('<div class="lm-effect-control"></div>');
+      var labelSpan = $('<span class="lm-effect-label">' + label + '</span>');
+      var slider = $('<input type="range" class="lm-effect-slider">');
+      slider.attr({min: min, max: max, step: step, value: value});
+      var valueSpan = $('<span class="lm-effect-value">' + value + unit + '</span>');
+
+      slider.on('input', _.debounce(function() {
+        var val = $(this).val();
+        valueSpan.text(val + unit);
+        onInput(val);
+      }, 200));
+
+      container.append(labelSpan, slider, valueSpan);
+      return container;
+    }
+
+    function updateLiveMonitorUI(np) {
+      if (!np) return;
+
+      // Update toggle button
+      if (np.live_monitor_enabled) {
+        $('#lm-toggle').text('Stop Monitor').removeClass('is-success').addClass('is-danger');
+      } else {
+        $('#lm-toggle').text('Start Monitor').removeClass('is-danger').addClass('is-success');
+      }
+
+      // Update master effects
+      if (np.live_monitor_master_effects) {
+        $('#lm-master-reverb').val(np.live_monitor_master_effects.reverb);
+        $('#lm-master-reverb-value').text((np.live_monitor_master_effects.reverb * 100).toFixed(0) + '%');
+        $('#lm-master-echo').val(np.live_monitor_master_effects.echo);
+        $('#lm-master-echo-value').text((np.live_monitor_master_effects.echo * 100).toFixed(0) + '%');
+      }
+
+      // Update active inputs list
+      var inputsList = $('#lm-active-inputs');
+      inputsList.empty();
+
+      if (np.live_monitor_inputs && np.live_monitor_inputs.length > 0) {
+        np.live_monitor_inputs.forEach(function(input) {
+          var inputDiv = $('<div class="lm-input-item"></div>');
+
+          // Header with mic name and controls toggle
+          var headerDiv = $('<div class="lm-input-header"></div>');
+          var titleDiv = $('<div class="lm-input-title"></div>');
+          titleDiv.append('<span class="lm-input-label">Mic ' + input.device_index + '</span>');
+
+          var headerControls = $('<div class="lm-header-controls"></div>');
+          var toggleBtn = $('<button class="button is-small is-link lm-toggle-effects">Effects</button>');
+          var removeBtn = $('<button class="button is-small is-danger">Remove</button>');
+
+          toggleBtn.click(function(e) {
+            e.stopPropagation();
+            $(this).closest('.lm-input-item').find('.lm-effects-panel').slideToggle(200);
+            $(this).toggleClass('is-active');
+          });
+
+          removeBtn.click(function() {
+            var device = input.device_index;
+            $.post('/live_monitor/remove_input/' + device, function() {
+              loadNowPlaying();
+            });
+          });
+
+          headerControls.append(toggleBtn, removeBtn);
+          headerDiv.append(titleDiv, headerControls);
+
+          // Gain control (always visible)
+          var gainDiv = $('<div class="lm-gain-control"></div>');
+          var gainLabel = $('<span class="lm-control-label">Volume</span>');
+          var gainSlider = $('<input type="range" min="0" max="3" step="0.1" value="' + input.gain + '" class="lm-gain-slider">');
+          var gainValue = $('<span class="lm-gain-value">' + (input.gain * 100).toFixed(0) + '%</span>');
+
+          gainSlider.on('input', _.debounce(function() {
+            var device = input.device_index;
+            var gain = $(this).val();
+            $.post('/live_monitor/set_gain/' + device + '/' + gain);
+            gainValue.text((gain * 100).toFixed(0) + '%');
+          }, 200));
+
+          gainDiv.append(gainLabel, gainSlider, gainValue);
+
+          // Effects panel (collapsible)
+          var effectsPanel = $('<div class="lm-effects-panel" style="display:none;"></div>');
+
+          // Bass control
+          var bassControl = createEffectSlider('Bass', -12, 12, 1, input.bass || 0, ' dB', function(val) {
+            $.post('/live_monitor/set_input_bass/' + input.device_index + '/' + val);
+          });
+
+          // Treble control
+          var trebleControl = createEffectSlider('Treble', -12, 12, 1, input.treble || 0, ' dB', function(val) {
+            $.post('/live_monitor/set_input_treble/' + input.device_index + '/' + val);
+          });
+
+          // Reverb control
+          var reverbControl = createEffectSlider('Reverb', 0, 1, 0.05, input.reverb || 0, '%', function(val) {
+            $.post('/live_monitor/set_input_reverb/' + input.device_index + '/' + val);
+          });
+
+          // Echo control
+          var echoControl = createEffectSlider('Echo', 0, 1, 0.05, input.echo || 0, '%', function(val) {
+            $.post('/live_monitor/set_input_echo/' + input.device_index + '/' + val);
+          });
+
+          effectsPanel.append(bassControl, trebleControl, reverbControl, echoControl);
+
+          inputDiv.append(headerDiv, gainDiv, effectsPanel);
+          inputsList.append(inputDiv);
+        });
+      } else {
+        inputsList.append('<p class="has-text-grey-light">No microphones added</p>');
+      }
+    }
+
+    $('#lm-toggle').click(function() {
+      $.post('/live_monitor/toggle', function(result) {
+        loadNowPlaying();
+        if (result.success) {
+          showNotification(result.enabled ? 'Live monitor started' : 'Live monitor stopped', 'is-success', 3000);
+        } else {
+          showNotification('Failed to toggle live monitor', 'is-danger', 3000);
+        }
+      });
+    });
+
+    $('#lm-add-input').click(function() {
+      var deviceIndex = $('#lm-input-devices').val();
+      if (!deviceIndex) {
+        showNotification('Please select an input device', 'is-warning', 3000);
+        return;
+      }
+
+      $.post('/live_monitor/add_input/' + deviceIndex, function(result) {
+        if (result.success) {
+          loadNowPlaying();
+          showNotification('Microphone added', 'is-success', 3000);
+        } else {
+          showNotification('Failed to add microphone', 'is-danger', 3000);
+        }
+      });
+    });
+
+    $('#lm-set-output').click(function() {
+      var deviceIndex = $('#lm-output-device').val();
+      if (!deviceIndex) {
+        showNotification('Please select an output device', 'is-warning', 3000);
+        return;
+      }
+
+      $.post('/live_monitor/set_output/' + deviceIndex, function(result) {
+        if (result.success) {
+          showNotification('Output device set', 'is-success', 3000);
+        } else {
+          showNotification('Failed to set output device', 'is-danger', 3000);
+        }
+      });
+    });
+
+    $('#lm-load-devices').click(function() {
+      loadLiveMonitorDevices();
+      showNotification('Devices loaded', 'is-info', 2000);
+    });
+
+    // Master effects controls
+    $('#lm-master-reverb').on('input', _.debounce(function() {
+      var mix = $(this).val();
+      $.post('/live_monitor/set_master_reverb/' + mix);
+      $('#lm-master-reverb-value').text((mix * 100).toFixed(0) + '%');
+    }, 200));
+
+    $('#lm-master-echo').on('input', _.debounce(function() {
+      var mix = $(this).val();
+      $.post('/live_monitor/set_master_echo/' + mix);
+      $('#lm-master-echo-value').text((mix * 100).toFixed(0) + '%');
+    }, 200));
+
+    // Load devices on page load
+    loadLiveMonitorDevices();
+
+    // Update live monitor UI when now_playing changes
+    socket.on('now_playing', function(np) {
+      updateLiveMonitorUI(np);
+    });
+
+    // Initial update
+    $.get('{{ url_for("now_playing.now_playing") }}', function (data) {
+      updateLiveMonitorUI(JSON.parse(data));
+    });
   });
 </script>
 {% endblock %} {% block header %}
@@ -279,6 +503,106 @@
     </div>
   </div>
   {% endif %}
+</div>
+
+{# Live Monitor Control Section #}
+<div class="has-background-black-bis box" style="max-width: 600px; margin-top: 20px">
+  <h4>{% trans %}Live Monitor{% endtrans %}</h4>
+  <p class="is-size-7 has-text-grey-light" style="margin-bottom: 15px">
+    Mix multiple microphones with individual volume controls
+  </p>
+
+  <div class="lm-toggle-section" style="margin-bottom: 20px">
+    <button id="lm-toggle" class="button is-success is-fullwidth">
+      Start Monitor
+    </button>
+  </div>
+
+  <hr />
+
+  <div class="lm-device-section">
+    <h5 class="is-size-6" style="margin-bottom: 10px">Add Microphone Input</h5>
+    <div class="field has-addons" style="margin-bottom: 15px">
+      <div class="control is-expanded">
+        <div class="select is-fullwidth">
+          <select id="lm-input-devices">
+            <option>Loading devices...</option>
+          </select>
+        </div>
+      </div>
+      <div class="control">
+        <button id="lm-add-input" class="button is-info">
+          Add
+        </button>
+      </div>
+    </div>
+
+    <h5 class="is-size-6" style="margin-bottom: 10px">Output Device</h5>
+    <div class="field has-addons" style="margin-bottom: 15px">
+      <div class="control is-expanded">
+        <div class="select is-fullwidth">
+          <select id="lm-output-device">
+            <option>Loading devices...</option>
+          </select>
+        </div>
+      </div>
+      <div class="control">
+        <button id="lm-set-output" class="button is-info">
+          Set
+        </button>
+      </div>
+    </div>
+
+    <button id="lm-load-devices" class="button is-small is-light is-fullwidth" style="margin-bottom: 15px">
+      <i class="icon icon-arrows-cw"></i> Refresh Devices
+    </button>
+  </div>
+
+  <hr />
+
+  <div class="lm-mixer-section">
+    <h5 class="is-size-6" style="margin-bottom: 10px">Active Microphones</h5>
+    <div id="lm-active-inputs" class="lm-inputs-list">
+      <p class="has-text-grey-light">No microphones added</p>
+    </div>
+  </div>
+
+  <hr />
+
+  <div class="lm-master-effects">
+    <h5 class="is-size-6" style="margin-bottom: 10px">Master Effects</h5>
+    <p class="is-size-7 has-text-grey-light" style="margin-bottom: 10px">
+      Applied to all microphones after mixing
+    </p>
+
+    <div class="lm-effect-control">
+      <span class="lm-effect-label">Master Reverb</span>
+      <input
+        type="range"
+        id="lm-master-reverb"
+        class="lm-effect-slider"
+        min="0"
+        max="1"
+        step="0.05"
+        value="0"
+      />
+      <span id="lm-master-reverb-value" class="lm-effect-value">0%</span>
+    </div>
+
+    <div class="lm-effect-control">
+      <span class="lm-effect-label">Master Echo</span>
+      <input
+        type="range"
+        id="lm-master-echo"
+        class="lm-effect-slider"
+        min="0"
+        max="1"
+        step="0.05"
+        value="0"
+      />
+      <span id="lm-master-echo-value" class="lm-effect-value">0%</span>
+    </div>
+  </div>
 </div>
 {% endif %}
 

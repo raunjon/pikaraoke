@@ -30,6 +30,7 @@ from pikaraoke.lib.file_resolver import (
     is_transcoding_required,
 )
 from pikaraoke.lib.get_platform import get_os_version, get_platform, is_raspberry_pi
+from pikaraoke.lib.live_monitor import LiveMonitor
 from pikaraoke.lib.youtube_dl import (
     build_ytdl_download_command,
     get_youtube_id_from_url,
@@ -59,6 +60,10 @@ class Karaoke:
     now_playing_notification = None
     is_paused = True
     volume = None
+
+    # Live monitor state
+    live_monitor = None
+    live_monitor_enabled = False
 
     # hashes are used to determine if the client needs to update the now playing or queue
     now_playing_hash = None
@@ -175,6 +180,19 @@ class Karaoke:
         self.get_available_songs()
 
         self.generate_qr_code()
+
+        # Initialize live monitor (but don't start it yet)
+        # Using larger buffer and higher latency for smooth audio on laptop/Pi
+        try:
+            self.live_monitor = LiveMonitor(
+                samplerate=48000,
+                blocksize=512,  # Larger buffer for stability (was 256)
+                latency=0.08,   # Higher latency for smooth audio (was 0.03)
+            )
+            logging.info("LiveMonitor initialized successfully")
+        except Exception as e:
+            logging.warning(f"Failed to initialize LiveMonitor: {e}")
+            self.live_monitor = None
 
     def get_url(self):
         if self.is_raspberry_pi:
@@ -791,6 +809,207 @@ class Karaoke:
 
     def stop(self):
         self.running = False
+        # Clean up live monitor if active
+        if self.live_monitor:
+            try:
+                self.live_monitor.cleanup()
+            except Exception as e:
+                logging.error(f"Error cleaning up LiveMonitor: {e}")
+
+    # ======== Live Monitor Methods ========
+
+    def get_live_monitor_devices(self):
+        """Get available audio input and output devices."""
+        if not self.live_monitor:
+            return {"error": "LiveMonitor not available"}
+        try:
+            return self.live_monitor.get_available_devices()
+        except Exception as e:
+            logging.error(f"Error getting live monitor devices: {e}")
+            return {"error": str(e)}
+
+    def get_live_monitor_inputs(self):
+        """Get list of currently active inputs."""
+        if not self.live_monitor:
+            return []
+        try:
+            return self.live_monitor.get_active_inputs()
+        except Exception as e:
+            logging.error(f"Error getting live monitor inputs: {e}")
+            return []
+
+    def live_monitor_add_input(self, device_index, gain=1.0):
+        """Add a microphone input to live monitoring."""
+        if not self.live_monitor:
+            self.log_and_send("Live monitor not available")
+            return False
+        try:
+            success = self.live_monitor.add_input(device_index, gain)
+            if success:
+                self.log_and_send(f"Added mic input {device_index}")
+                self.update_now_playing_hash()
+            return success
+        except Exception as e:
+            logging.error(f"Error adding live monitor input: {e}")
+            self.log_and_send(f"Error adding mic: {str(e)}")
+            return False
+
+    def live_monitor_remove_input(self, device_index):
+        """Remove a microphone input from live monitoring."""
+        if not self.live_monitor:
+            self.log_and_send("Live monitor not available")
+            return False
+        try:
+            success = self.live_monitor.remove_input(device_index)
+            if success:
+                self.log_and_send(f"Removed mic input {device_index}")
+                self.update_now_playing_hash()
+            return success
+        except Exception as e:
+            logging.error(f"Error removing live monitor input: {e}")
+            self.log_and_send(f"Error removing mic: {str(e)}")
+            return False
+
+    def live_monitor_set_input_gain(self, device_index, gain):
+        """Set the gain for a specific microphone input."""
+        if not self.live_monitor:
+            return False
+        try:
+            success = self.live_monitor.set_input_gain(device_index, gain)
+            if success:
+                logging.debug(f"Set input {device_index} gain to {gain}")
+            return success
+        except Exception as e:
+            logging.error(f"Error setting live monitor gain: {e}")
+            return False
+
+    def live_monitor_set_output(self, device_index):
+        """Set the output device for live monitoring."""
+        if not self.live_monitor:
+            self.log_and_send("Live monitor not available")
+            return False
+        try:
+            success = self.live_monitor.set_output_device(device_index)
+            if success:
+                self.log_and_send(f"Set output device to {device_index}")
+            return success
+        except Exception as e:
+            logging.error(f"Error setting live monitor output: {e}")
+            self.log_and_send(f"Error setting output: {str(e)}")
+            return False
+
+    def live_monitor_start(self):
+        """Start live monitoring."""
+        if not self.live_monitor:
+            self.log_and_send("Live monitor not available")
+            return False
+        try:
+            success = self.live_monitor.start()
+            if success:
+                self.live_monitor_enabled = True
+                self.log_and_send("Live monitor started")
+                self.update_now_playing_hash()
+            else:
+                self.log_and_send("Failed to start live monitor")
+            return success
+        except Exception as e:
+            logging.error(f"Error starting live monitor: {e}")
+            self.log_and_send(f"Error starting monitor: {str(e)}")
+            return False
+
+    def live_monitor_stop(self):
+        """Stop live monitoring."""
+        if not self.live_monitor:
+            return False
+        try:
+            success = self.live_monitor.stop()
+            if success:
+                self.live_monitor_enabled = False
+                self.log_and_send("Live monitor stopped")
+                self.update_now_playing_hash()
+            return success
+        except Exception as e:
+            logging.error(f"Error stopping live monitor: {e}")
+            self.log_and_send(f"Error stopping monitor: {str(e)}")
+            return False
+
+    def live_monitor_toggle(self):
+        """Toggle live monitoring on/off."""
+        if self.live_monitor_enabled:
+            return self.live_monitor_stop()
+        else:
+            return self.live_monitor_start()
+
+    # Per-input effects controls
+    def live_monitor_set_input_bass(self, device_index, db):
+        """Set bass level for a specific input (-12 to +12 dB)."""
+        if not self.live_monitor:
+            return False
+        try:
+            return self.live_monitor.set_input_bass(device_index, db)
+        except Exception as e:
+            logging.error(f"Error setting input bass: {e}")
+            return False
+
+    def live_monitor_set_input_treble(self, device_index, db):
+        """Set treble level for a specific input (-12 to +12 dB)."""
+        if not self.live_monitor:
+            return False
+        try:
+            return self.live_monitor.set_input_treble(device_index, db)
+        except Exception as e:
+            logging.error(f"Error setting input treble: {e}")
+            return False
+
+    def live_monitor_set_input_reverb(self, device_index, mix):
+        """Set reverb mix for a specific input (0.0 to 1.0)."""
+        if not self.live_monitor:
+            return False
+        try:
+            return self.live_monitor.set_input_reverb(device_index, mix)
+        except Exception as e:
+            logging.error(f"Error setting input reverb: {e}")
+            return False
+
+    def live_monitor_set_input_echo(self, device_index, mix):
+        """Set echo mix for a specific input (0.0 to 1.0)."""
+        if not self.live_monitor:
+            return False
+        try:
+            return self.live_monitor.set_input_echo(device_index, mix)
+        except Exception as e:
+            logging.error(f"Error setting input echo: {e}")
+            return False
+
+    # Master effects controls
+    def live_monitor_set_master_reverb(self, mix):
+        """Set master reverb mix (0.0 to 1.0)."""
+        if not self.live_monitor:
+            return False
+        try:
+            return self.live_monitor.set_master_reverb(mix)
+        except Exception as e:
+            logging.error(f"Error setting master reverb: {e}")
+            return False
+
+    def live_monitor_set_master_echo(self, mix):
+        """Set master echo mix (0.0 to 1.0)."""
+        if not self.live_monitor:
+            return False
+        try:
+            return self.live_monitor.set_master_echo(mix)
+        except Exception as e:
+            logging.error(f"Error setting master echo: {e}")
+            return False
+
+    def get_live_monitor_master_effects(self):
+        """Get current master effects settings."""
+        if not self.live_monitor:
+            return {"reverb": 0.0, "echo": 0.0}
+        return {
+            "reverb": self.live_monitor.master_reverb_mix,
+            "echo": self.live_monitor.master_echo_mix,
+        }
 
     def handle_run_loop(self):
         time.sleep(self.loop_interval / 1000)
@@ -821,6 +1040,9 @@ class Karaoke:
             "next_user": self.queue[0]["user"] if len(self.queue) > 0 else None,
             "is_paused": self.is_paused,
             "volume": self.volume,
+            "live_monitor_enabled": self.live_monitor_enabled,
+            "live_monitor_inputs": self.get_live_monitor_inputs() if self.live_monitor else [],
+            "live_monitor_master_effects": self.get_live_monitor_master_effects(),
         }
         return np
 

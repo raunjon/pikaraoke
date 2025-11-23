@@ -30,6 +30,8 @@ ffmpeg-python = "0.2.0"
 yt-dlp = ">=2025.07.21"
 flask-socketio = "^5.5.0"
 gevent = "^24.11.1"
+sounddevice = "^0.4.6"
+numpy = "^1.24.0"
 
 [tool.poetry.scripts]
 pikaraoke = "pikaraoke.app:main"
